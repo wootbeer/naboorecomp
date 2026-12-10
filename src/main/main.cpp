@@ -56,6 +56,7 @@
 
 #include "naboo_config.h"
 #include "naboo_command_line.h"
+#include "naboo_about.h"
 
 #if defined(NABOO_HAS_APP_ICON)
 #include "icon_bytes.h"
@@ -668,6 +669,7 @@ int main(int argc, char** argv) {
     recompui::config::create_controls_tab();
     recompui::config::create_sound_tab();
     recompui::config::create_mods_tab();
+    naboo::add_about_tab();
     recompui::config::finalize();
 
     // Settings from the command line, over the saved ones.
@@ -734,8 +736,8 @@ int main(int argc, char** argv) {
         .get_game_thread_name = get_game_thread_name,
     };
 
-    // recompui's own default launcher menu is used -- no
-    // register_launcher_init_callback call here (see file-level comment).
+    // recompui's launcher menu, with an About option (src/main/about.cpp).
+    recompui::register_launcher_init_callback(naboo::init_launcher);
 
     // Last of the atexit handlers, so it runs first (src/main/crash_handler.cpp).
     naboo_install_exit_trace();

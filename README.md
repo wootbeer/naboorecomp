@@ -8,6 +8,9 @@ and running it on [N64ModernRuntime](https://github.com/N64Recomp/N64ModernRunti
 with [RT64](https://github.com/rt64/rt64) for rendering. Built the same way as
 the BattleTanx: Global Assault port.
 
+By [wootbeer](https://github.com/wootbeer). The launcher's **About** option
+shows the version, this byline and the credits below.
+
 Unofficial, and not affiliated with the rights holders. **No game data is
 included.** You need your own dump of the game to build or play this.
 

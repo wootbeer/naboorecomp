@@ -6,7 +6,7 @@ is for finding out why something is the way it is. Same format as the
 BattleTanx: Global Assault port's STATUS.md, whose lessons are referred to as
 "the BattleTanx port, round N".
 
-## Overview (as of round 38)
+## Overview (as of round 39)
 
 **Where it stands.** The game's code recompiles cleanly and boots on Linux:
 the launcher, the ROM check, osInitialize, the memory setup, all of the
@@ -48,6 +48,19 @@ current progress.
 the N64 (timing, rendering, the runtime), not the game's look or behaviour.
 
 # Log
+
+## 2026-12-10, round 39: an About page
+
+The owner asked for an About page with the credits and "by wootbeer" with a
+link to their GitHub. `src/main/about.cpp`: an About tab in the settings
+window (`recompui::config::create_tab`), opened from a new About option in
+the launcher (our own launcher callback, `naboo::init_launcher`: the usual
+options with About before Exit). It shows the version, "A PC port by
+wootbeer" (a button opening github.com/wootbeer with `SDL_OpenURL`), the
+project page, the not-affiliated and license note, and the credits from the
+README, each a button opening its project. Compiled here against the real
+headers; not seen running (this machine has no ROM to generate the game's
+code from, so nothing links).
 
 ## 2026-11-19, round 38: portable by default; command-line options
 
