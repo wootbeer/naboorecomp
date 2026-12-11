@@ -6,7 +6,7 @@ is for finding out why something is the way it is. Same format as the
 BattleTanx: Global Assault port's STATUS.md, whose lessons are referred to as
 "the BattleTanx port, round N".
 
-## Overview (as of round 39)
+## Overview (as of round 40)
 
 **Where it stands.** The game's code recompiles cleanly and boots on Linux:
 the launcher, the ROM check, osInitialize, the memory setup, all of the
@@ -48,6 +48,21 @@ current progress.
 the N64 (timing, rendering, the runtime), not the game's look or behaviour.
 
 # Log
+
+## 2026-12-11, round 40: DS4Windows and SDL's PlayStation driver
+
+From another port (trwrecomp issue 7): on Windows, with DS4Windows running
+and HidHide not hiding the real controller, SDL's HIDAPI PS4/PS5 driver
+opening the controller DS4Windows holds closed the game on launch;
+SDL_JOYSTICK_HIDAPI_PS4=0 / _PS5=0 fixed it. Same here:
+`avoid_ds4windows_conflict()` (`src/main/main.cpp`), just before
+`SDL_Init` in `create_gfx` (the only place the joystick subsystem starts),
+looks for a running DS4Windows.exe (CreateToolhelp32Snapshot) and if it's
+there sets those two hints off and logs it. Without DS4Windows nothing
+changes; environment variables still override the hints. The Windows code
+isn't compiled on the Linux machine this was written on.
+The same report's log-file fix (stdout and stderr freopen'd to one file
+with "w"/"a") doesn't apply: this port doesn't write a log file that way.
 
 ## 2026-12-10, round 39: an About page
 

@@ -33,6 +33,7 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
+#include <TlHelp32.h>
 #include "SDL.h"
 #include "SDL_syswm.h"
 #else
@@ -149,10 +150,43 @@ static RspUcodeFunc* get_rsp_microcode(const OSTask* task) {
 // window;` and reads it directly -- not `static`, needs external linkage.
 SDL_Window* window = nullptr;
 
+// With DS4Windows running (and HidHide not hiding the real controller), SDL's
+// HIDAPI PlayStation driver opening a PS4/PS5 controller that DS4Windows
+// already holds closed the game on launch (reported on another port; the
+// reporter confirmed SDL_JOYSTICK_HIDAPI_PS4=0 / _PS5=0 fixed it). So while
+// DS4Windows is running those drivers are off; the controller still works
+// through DS4Windows' virtual Xbox controller. Without DS4Windows nothing
+// changes (rumble, gyro and the light bar through HIDAPI). Hints don't
+// override the environment variables, so those still win.
+static void avoid_ds4windows_conflict() {
+#ifdef _WIN32
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) {
+        return;
+    }
+
+    bool running = false;
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    for (BOOL more = Process32FirstW(snapshot, &entry); more && !running; more = Process32NextW(snapshot, &entry)) {
+        running = (_wcsicmp(entry.szExeFile, L"DS4Windows.exe") == 0);
+    }
+    CloseHandle(snapshot);
+
+    if (running) {
+        SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4, "0");
+        SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5, "0");
+        fprintf(stderr, "[NABOO] DS4Windows is running: SDL's PS4/PS5 HIDAPI drivers are off, "
+                        "so the controller is used through DS4Windows.\n");
+    }
+#endif
+}
+
 static ultramodern::gfx_callbacks_t::gfx_data_t create_gfx() {
 
     SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    avoid_ds4windows_conflict();
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_JOYSTICK | SDL_INIT_HAPTIC) != 0) {
         exit_error("Failed to initialize SDL2: %s", SDL_GetError());
