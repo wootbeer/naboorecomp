@@ -6,7 +6,7 @@ is for finding out why something is the way it is. Same format as the
 BattleTanx: Global Assault port's STATUS.md, whose lessons are referred to as
 "the BattleTanx port, round N".
 
-## Overview (as of round 40)
+## Overview (as of round 41)
 
 **Where it stands.** The game's code recompiles cleanly and boots on Linux:
 the launcher, the ROM check, osInitialize, the memory setup, all of the
@@ -48,6 +48,49 @@ current progress.
 the N64 (timing, rendering, the runtime), not the game's look or behaviour.
 
 # Log
+
+## 2026-12-13, round 41: the F10 path rebuilt on camera space; the cells' scissors
+
+The owner: buildings still flicker; fix interpolation like the other ports.
+A new machine with the owner's ROM (`tools/normalize_rom.py`); the test
+scripts were remade in `/tmp/nw` (`go.sh`, `rec.sh` into mission 1, Escape
+from Theed, from a fresh save: name entry, then the first mission).
+
+- In the default mode the generated frames are copies of the game's (no
+  object has a name), so there's no blending to flicker; the buildings'
+  flicker is the F10 path's. Seen there: in generated frames, slits of sky
+  and green between building pieces.
+- **`--smooth-frames` did nothing** (round 38): the switch was read when the
+  program loaded, before main() set NABOO_SMOOTH. Now read when first needed.
+- **Camera space** (as the Rogue Squadron recomp does): RT64 gets the
+  perspective matrix alone, and each object's matrix stays as the game made
+  it, in front of the camera (no view rebuilt from the camera object, which
+  was never exactly the frame's). Every named group is blended component by
+  component, always (`decompose` off, `G_EX_COMPONENT_INTERPOLATE`):
+  every point is then blended in a straight line in camera space, the same
+  whichever object it belongs to, so neighbours can't come apart. RT64's
+  automatic choice had turned blending off for an object in frames where
+  its speed changed a lot (it jumped ahead for a frame and back).
+  The sky is recognised by its own rotation; generated geometry (terrain)
+  without a name is followed by its order, with a new name when its origin
+  jumps (regrid; none seen in mission 1). `NABOO_UNNAMED=1` lists matrices
+  left without a name (about one a frame).
+- **The slits were the cells' scissors**: city levels draw each cell
+  clipped to the screen rectangle it's seen through (`func_4000BB00`). In a
+  generated frame the buildings move on but the rectangle stays where the
+  real frame had it, so pieces were cut at its edges. With F10 on, a hook at
+  `0x4000BC04` sets that scissor to the whole framebuffer (the screen size
+  at `0x400745A8`/`0x40074588`); the depth test still hides what's behind
+  walls. (Passing the game's "whole screen" rectangle instead left black
+  bands: it maps to less than the wide picture.)
+
+Checked (mission 1, generated and real frames alternating): turning past
+buildings, no slits; firing, bolts and droid explosions clean; ~93% of named
+matrices paired with the frame before, 0 flips. Left: a few pixels of green
+at the right edge in some generated frames while turning (what the game
+culled in the real frame shows at the edge). Not checked: open levels'
+terrain (a fresh save has only mission 1), snow, ship groups. Still behind
+F10 for the owner to compare.
 
 ## 2026-12-11, round 40: DS4Windows and SDL's PlayStation driver
 

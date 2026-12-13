@@ -287,6 +287,8 @@ extern "C" void naboo_restore_terrain(uint8_t* rdram) {
     }
 }
 
+static bool smooth_frames_on();
+
 // A cell rectangle the scissor is made from (func_4000BB00's a1) must be in RAM: KSEG0, or
 // the mapped segments at 0x40000000/0x41000000 (all within the 8 MB). Otherwise the whole
 // screen's rectangle is used instead, and the bad pointer reported once.
@@ -303,6 +305,23 @@ extern "C" void naboo_check_scissor_rect(uint8_t* rdram, recomp_context* ctx) {
         }
         ctx->r5 = (gpr)(int32_t)0x4004CD28;
     }
+}
+
+// With objects moved in the frames generated between the game's (F10), each cell's scissor
+// is the whole framebuffer: a cell's rectangle is where the real frame sees it, and in between
+// the buildings had moved on while the rectangle hadn't, cutting slits in them that the sky
+// showed through. What's behind the walls is still hidden by the depth test. Called in
+// func_4000BB00 once the scissor is worked out and clamped to the screen ($s0, $s1 the top
+// left, $s3, $s4 the bottom right; the screen's size at 0x400745A8 and 0x40074588).
+extern "C" void naboo_full_scissor(uint8_t* rdram, recomp_context* ctx) {
+    if (!smooth_frames_on()) {
+        return;
+    }
+
+    ctx->r16 = 0;
+    ctx->r17 = 0;
+    ctx->r19 = (gpr)(int32_t)(MEM_H(0, (gpr)(int32_t)0x400745A8) - 1);
+    ctx->r20 = (gpr)(int32_t)(MEM_H(0, (gpr)(int32_t)0x40074588) - 1);
 }
 // The camera of the frame whose graphics task is starting (func_40023558, naboo.us.rev0.toml)
 // goes to RT64 with the task's display list: the perspective matrix (16 floats at 0x4007D9B0)
@@ -336,14 +355,23 @@ extern "C" void naboo_object_matrix(uint8_t* rdram, gpr matrix, gpr object, gpr 
 }
 
 // F10 turns it on and off while playing, to compare the two.
-static std::atomic<bool> naboo_smooth_frames{ []() {
-    const char* value = std::getenv("NABOO_SMOOTH");
-    return (value != nullptr) && (value[0] == '1');
-}() };
+// Read when first needed, not when the program loads: the command line's
+// --smooth-frames sets NABOO_SMOOTH in main(), after static initialization.
+static std::atomic<int> naboo_smooth_frames{ -1 };
+
+static bool smooth_frames_on() {
+    int value = naboo_smooth_frames.load();
+    if (value < 0) {
+        const char* env = std::getenv("NABOO_SMOOTH");
+        value = ((env != nullptr) && (env[0] == '1')) ? 1 : 0;
+        naboo_smooth_frames = value;
+    }
+    return value == 1;
+}
 
 extern "C" void naboo_toggle_smooth_frames() {
-    const bool on = !naboo_smooth_frames.load();
-    naboo_smooth_frames = on;
+    const bool on = !smooth_frames_on();
+    naboo_smooth_frames = on ? 1 : 0;
     fprintf(stderr, "[NABOO] smooth frames (F10): %s\n", on ? "on" : "off");
 }
 
@@ -363,7 +391,7 @@ extern "C" void naboo_camera_for_task(uint8_t* rdram) {
     // Off unless NABOO_SMOOTH=1 or F10 (STATUS.md round 34): with a camera RT64 moves objects and the
     // view in the frames it generates between the game's, and that isn't yet as good as showing
     // the game's frames as they are, which is what happens without one.
-    const bool smooth = naboo_smooth_frames.load();
+    const bool smooth = smooth_frames_on();
     if (!smooth || !camera_snapshot_valid || !camera_snapshot_in_play) {
         camera_snapshot_valid = false;
         frame_matrices.clear();

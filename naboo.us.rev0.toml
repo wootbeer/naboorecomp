@@ -409,6 +409,13 @@ func = "func_4000BB00"
 before_vram = 0x4000BB00
 text = "    { extern void naboo_check_scissor_rect(uint8_t *rdram, recomp_context *ctx); naboo_check_scissor_rect(rdram, ctx); }"
 
+# With objects moved in the generated frames (F10), the scissor func_4000BB00 has
+# just worked out is replaced by the whole framebuffer (src/game/widescreen.cpp).
+[[patches.hook]]
+func = "func_4000BB00"
+before_vram = 0x4000BC04
+text = "    { extern void naboo_full_scissor(uint8_t *rdram, recomp_context *ctx); naboo_full_scissor(rdram, ctx); }"
+
 # NABOO_HEAP_CHECK=2 checks the heap on every allocation (src/game/heap_check.cpp).
 [[patches.hook]]
 func = "func_4000193C"
