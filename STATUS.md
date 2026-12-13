@@ -49,6 +49,30 @@ the N64 (timing, rendering, the runtime), not the game's look or behaviour.
 
 # Log
 
+## 2026-12-13, round 44: ships and fighters flashing: an old frame's camera taken again
+
+The owner on round 43: the tents no longer flash; the large ship and the
+smaller fighters still do (F10, Hutt's Retreat).
+
+A per-frame log of every object's pieces (temporary) showed some frames
+handled twice: 109 pieces where the frame before and after had 55, and in
+that frame some 25 objects "moved" 900-1700 units, then stayed there.
+`beginDisplayList` took every camera kept for the display list's address
+(`gameCameras`, eight kept, never cleared), not only this frame's. The
+game's display lists come back to addresses it used a few frames before,
+and then an older frame's camera was taken too, after or before this one's:
+its list of which matrix is whose, read from matrices since written over
+with this frame's, gave objects each other's names wherever the order had
+changed (a fighter group drawn by distance, a ship's pieces), and the frames
+in between moved an object toward another's place. The kept eye restarted
+too, and with it the camera's epoch, dropping every name for a frame.
+Now only the newest camera for the address is taken, and each only once.
+
+Afterwards, 30 s of the level start (the large ship and the fighters
+passing): one frame in 1083 with more pieces than its neighbours (more
+objects in view, not a frame taken twice; was about one in 40), no object
+moving more than 300 units in a frame (was dozens), 99% paired.
+
 ## 2026-12-13, round 43: shadows in the frames between; a freeze loading a mission
 
 The owner's save (Hutt's Retreat, the snow level with Borvo's ship, open)

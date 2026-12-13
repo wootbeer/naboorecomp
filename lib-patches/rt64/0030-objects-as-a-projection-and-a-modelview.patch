@@ -1,5 +1,5 @@
 diff --git a/src/gbi/rt64_gbi_f3dnaboo.cpp b/src/gbi/rt64_gbi_f3dnaboo.cpp
-index ac4d898..2b98e03 100644
+index ac4d898..9d98602 100644
 --- a/src/gbi/rt64_gbi_f3dnaboo.cpp
 +++ b/src/gbi/rt64_gbi_f3dnaboo.cpp
 @@ -5,15 +5,19 @@
@@ -77,7 +77,7 @@ index ac4d898..2b98e03 100644
  
          // The RDP commands the microcode keeps in DMEM until it sends them.
          constexpr uint32_t RDPStagingAddress = 0xE80;
-@@ -339,9 +364,220 @@ namespace RT64 {
+@@ -339,9 +364,223 @@ namespace RT64 {
              return !useRDPTriangles;
          }
  
@@ -94,6 +94,7 @@ index ac4d898..2b98e03 100644
 +        struct GameCamera {
 +            uint32_t displayList = 0;
 +            bool valid = false;
++            uint64_t serial = 0;
 +            hlslpp::float4x4 projection;
 +            hlslpp::float4x4 view;
 +
@@ -112,8 +113,10 @@ index ac4d898..2b98e03 100644
 +            std::lock_guard<std::mutex> lock(gameCameraMutex);
 +            GameCamera &camera = gameCameras[gameCameraCursor];
 +            gameCameraCursor = (gameCameraCursor + 1) % std::size(gameCameras);
++            static uint64_t cameraSerial = 0;
 +            camera.displayList = displayList & 0x00FFFFFF;
 +            camera.valid = true;
++            camera.serial = ++cameraSerial;
 +            camera.objects.clear();
 +            camera.models.clear();
 +            for (uint32_t i = 0; i < count; i++) {
@@ -301,7 +304,7 @@ index ac4d898..2b98e03 100644
          static void disableInterpolation(State *state) {
              RSP *rsp = state->rsp.get();
              for (bool proj : { false, true }) {
-@@ -362,14 +598,14 @@ namespace RT64 {
+@@ -362,14 +601,14 @@ namespace RT64 {
          // region an anchored rectangle was drawn in, this frame or the last, is moved across by as
          // much as the rectangle was, in clip space (x += shift * w). A world model passing behind
          // the radar would be moved with it while it's there.
@@ -319,7 +322,7 @@ index ac4d898..2b98e03 100644
              }
  
              // Where the model's origin is, in the framebuffer the rectangles are given in: the
-@@ -382,22 +618,224 @@ namespace RT64 {
+@@ -382,22 +621,224 @@ namespace RT64 {
              const float rectX = halfWidth + (viewportX - halfWidth) * scale;
              const uint16_t origin = RDP::autoAnchorAt(state, int32_t(rectX * 4.0f), int32_t(viewportY * 4.0f));
              if (origin == G_EX_ORIGIN_NONE) {
@@ -349,11 +352,14 @@ index ac4d898..2b98e03 100644
 +            const uint32_t index = listUnnamedObjects++;
 +            if (off || (index >= std::size(unnamedPlaces))) {
 +                return false;
-+            }
-+
+             }
+ 
+-            const float shift = ((origin == G_EX_ORIGIN_RIGHT) ? 1.0f : -1.0f) * rt64_ext_aspect_percentage * (1.0f - 1.0f / scale);
+-            hlslpp::float4x4 &m = state->rsp->modelViewProjMatrix;
 +            float place[4][3];
 +            float scale = 0.0f, shape = 0.0f, moved = 0.0f;
-+            for (uint32_t r = 0; r < 4; r++) {
+             for (uint32_t r = 0; r < 4; r++) {
+-                m[r][0] = m[r][0] + shift * m[r][3];
 +                for (uint32_t c = 0; c < 3; c++) {
 +                    place[r][c] = float(world[r][c]);
 +                    const float d = place[r][c] - unnamedPlaces[index][r][c];
@@ -373,7 +379,7 @@ index ac4d898..2b98e03 100644
 +            const bool same = (scale > 0.0f) && (shape < (0.02f * scale) * (0.02f * scale)) && (moved < 6.0f * 6.0f);
 +            if (!same) {
 +                unnamedEpochs[index]++;
-+            }
+             }
 +
 +            return true;
 +        }
@@ -392,17 +398,14 @@ index ac4d898..2b98e03 100644
 +
 +            if (combinedOnly || (listProjectionCount == 0) || anchorHudModel(state, false)) {
 +                return false;
-             }
- 
--            const float shift = ((origin == G_EX_ORIGIN_RIGHT) ? 1.0f : -1.0f) * rt64_ext_aspect_percentage * (1.0f - 1.0f / scale);
--            hlslpp::float4x4 &m = state->rsp->modelViewProjMatrix;
++            }
++
 +            hlslpp::float4x4 combined;
-             for (uint32_t r = 0; r < 4; r++) {
--                m[r][0] = m[r][0] + shift * m[r][3];
++            for (uint32_t r = 0; r < 4; r++) {
 +                for (uint32_t c = 0; c < 4; c++) {
 +                    combined[r][c] = hookMatrix[r][c];
 +                }
-             }
++            }
 +
 +            const uint32_t candidates = std::min(listProjectionCount, 1U);
 +            for (uint32_t p = 0; p < candidates; p++) {
@@ -549,7 +552,7 @@ index ac4d898..2b98e03 100644
              memcpy(hookMatrixData, &dmem[0x5C0], sizeof(hookMatrixData));
              for (uint32_t r = 0; r < 4; r++) {
                  for (uint32_t c = 0; c < 4; c++) {
-@@ -406,9 +844,31 @@ namespace RT64 {
+@@ -406,9 +847,31 @@ namespace RT64 {
                  }
              }
  
@@ -582,7 +585,7 @@ index ac4d898..2b98e03 100644
              hookMatrixLoaded = true;
          }
  
-@@ -593,6 +1053,13 @@ namespace RT64 {
+@@ -593,6 +1056,13 @@ namespace RT64 {
                  return false;
              case HookTriangleDraw:
                  return hookTriangleDraw(rsp, state);
@@ -596,7 +599,7 @@ index ac4d898..2b98e03 100644
              default:
                  return false;
              }
-@@ -612,6 +1079,9 @@ namespace RT64 {
+@@ -612,6 +1082,9 @@ namespace RT64 {
                      rspInterpreter->setHook(HookTriangleDraw, true);
                      rspInterpreter->setHook(HookTransformFirst, true);
                      rspInterpreter->setHook(HookTransformNext, true);
@@ -606,7 +609,7 @@ index ac4d898..2b98e03 100644
                  }
              }
  
-@@ -619,6 +1089,12 @@ namespace RT64 {
+@@ -619,6 +1092,12 @@ namespace RT64 {
              rsp->rdpUserData = state;
              rsp->hookUserData = state;
              hookGeneration++;
@@ -619,7 +622,7 @@ index ac4d898..2b98e03 100644
              hookMatrixLoaded = false;
              hookViewportLoaded = false;
              pendingValid = false;
-@@ -682,6 +1158,333 @@ namespace RT64 {
+@@ -682,6 +1161,351 @@ namespace RT64 {
              if (useInterpreter()) {
                  if (useTriangleHooks()) {
                      disableInterpolation(state);
@@ -627,8 +630,26 @@ index ac4d898..2b98e03 100644
 +                    loadedProjection = -1;
 +                    std::lock_guard<std::mutex> lock(gameCameraMutex);
 +                    listProjectionCount = 0;
-+                    for (const GameCamera &camera : gameCameras) {
++
++                    // The camera given for this display list: the newest one for its address, once.
++                    // The game's display lists come back to addresses it used a few frames before,
++                    // and the cameras kept for those older frames were taken too, one after the
++                    // other: their objects' matrices (since written over with this frame's) gave
++                    // objects each other's names, and in the frames between an object was moved
++                    // toward another's place (ships and fighters flashed across the sky).
++                    GameCamera *chosen = nullptr;
++                    for (GameCamera &camera : gameCameras) {
 +                        if (camera.valid && (camera.displayList == (state->displayListAddress & 0x00FFFFFF))) {
++                            if ((chosen == nullptr) || (camera.serial > chosen->serial)) {
++                                chosen = &camera;
++                            }
++
++                            camera.valid = false;
++                        }
++                    }
++
++                    for (const GameCamera &camera : gameCameras) {
++                        if (&camera == chosen) {
 +                            listProjections[0] = camera.projection;
 +                            listInverseProjections[0] = hlslpp::inverse(camera.projection);
 +                            // The view's rotation, from the frame itself. The game's camera object
@@ -953,7 +974,7 @@ index ac4d898..2b98e03 100644
                  }
  
                  // In play nothing reads the framebuffer back from RAM (effects that sample it go
-@@ -1564,3 +2367,12 @@ namespace RT64 {
+@@ -1564,3 +2388,12 @@ namespace RT64 {
          }
      }
  };
