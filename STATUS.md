@@ -6,7 +6,7 @@ is for finding out why something is the way it is. Same format as the
 BattleTanx: Global Assault port's STATUS.md, whose lessons are referred to as
 "the BattleTanx port, round N".
 
-## Overview (as of round 41)
+## Overview (as of round 42)
 
 **Where it stands.** The game's code recompiles cleanly and boots on Linux:
 the launcher, the ROM check, osInitialize, the memory setup, all of the
@@ -48,6 +48,22 @@ current progress.
 the N64 (timing, rendering, the runtime), not the game's look or behaviour.
 
 # Log
+
+## 2026-12-13, round 42: fast objects keep their match
+
+The owner (F10 on, a snow level): ships flying overhead still shift now and
+then; a row of tents flickers. The pieces under one game pointer were
+matched to the nearest piece of the frame before within 120 units, and that
+applied to every object: a big ship going further than that in a frame lost
+its match and was drawn unblended for that frame. Now an object with one
+piece of a model in both frames keeps it whatever the distance, and
+otherwise a piece is matched to where the previous one was heading (its
+position plus its last movement), with a reach of at least 120 or twice its
+speed. Mission 1 while firing: 99.5% of named matrices paired with the
+frame before (was ~93%), 1 flip in 2 s. The tents not reproduced: a fresh
+save has only mission 1; the owner's save is needed.
+A freeze while loading mission 1 (no graphics task from the game, as in
+round 31) happened once in five runs here; not looked into yet.
 
 ## 2026-12-13, round 41: the F10 path rebuilt on camera space; the cells' scissors
 

@@ -1,5 +1,5 @@
 diff --git a/src/gbi/rt64_gbi_f3dnaboo.cpp b/src/gbi/rt64_gbi_f3dnaboo.cpp
-index ac4d898..c117b98 100644
+index ac4d898..19859f1 100644
 --- a/src/gbi/rt64_gbi_f3dnaboo.cpp
 +++ b/src/gbi/rt64_gbi_f3dnaboo.cpp
 @@ -5,15 +5,19 @@
@@ -314,18 +314,18 @@ index ac4d898..c117b98 100644
              if (origin == G_EX_ORIGIN_NONE) {
 -                return;
 +                return false;
-             }
- 
--            const float shift = ((origin == G_EX_ORIGIN_RIGHT) ? 1.0f : -1.0f) * rt64_ext_aspect_percentage * (1.0f - 1.0f / scale);
--            hlslpp::float4x4 &m = state->rsp->modelViewProjMatrix;
++            }
++
 +            if (apply) {
 +                const float shift = ((origin == G_EX_ORIGIN_RIGHT) ? 1.0f : -1.0f) * rt64_ext_aspect_percentage * (1.0f - 1.0f / scale);
 +                hlslpp::float4x4 &m = state->rsp->modelViewProjMatrix;
 +                for (uint32_t r = 0; r < 4; r++) {
 +                    m[r][0] = m[r][0] + shift * m[r][3];
 +                }
-+            }
-+
+             }
+ 
+-            const float shift = ((origin == G_EX_ORIGIN_RIGHT) ? 1.0f : -1.0f) * rt64_ext_aspect_percentage * (1.0f - 1.0f / scale);
+-            hlslpp::float4x4 &m = state->rsp->modelViewProjMatrix;
 +            return true;
 +        }
 +
@@ -565,7 +565,7 @@ index ac4d898..c117b98 100644
              hookMatrixLoaded = false;
              hookViewportLoaded = false;
              pendingValid = false;
-@@ -682,6 +1104,303 @@ namespace RT64 {
+@@ -682,6 +1104,333 @@ namespace RT64 {
              if (useInterpreter()) {
                  if (useTriangleHooks()) {
                      disableInterpolation(state);
@@ -729,12 +729,24 @@ index ac4d898..c117b98 100644
 +                            // frames between. Each piece is the one that was nearest to it under
 +                            // the same pointer the frame before, within reach, and takes its number;
 +                            // a piece with none near is new.
++                            // A fast object (a big ship passing overhead) can go further than that
++                            // reach in a frame: an object with one piece of a model in both frames
++                            // keeps it whatever the distance, and otherwise pieces are matched to
++                            // where they were heading (where they were, moved on as they went the
++                            // frame before), with a reach that grows with their speed.
 +                            struct Piece {
 +                                float position[3];
++                                float velocity[3];
 +                                uint32_t number;
 +                                uint32_t model;
 +                                bool taken;
 +                            };
++
++                            // How many pieces of each model each pointer has in this frame.
++                            std::unordered_map<uint64_t, uint32_t> modelCounts;
++                            for (size_t o = 0; o < camera.objects.size(); o++) {
++                                modelCounts[(uint64_t(camera.objects[o].second) << 32) | camera.models[o]]++;
++                            }
 +
 +                            static std::unordered_map<uint32_t, std::vector<Piece>> previousPieces;
 +                            static uint32_t nextPieceNumber = 0;
@@ -764,27 +776,44 @@ index ac4d898..c117b98 100644
 +                                }
 +
 +                                // The nearest piece of the frame before that no other has taken.
-+                                const float reach = 120.0f;
-+                                float nearest = reach * reach;
 +                                Piece *match = nullptr;
 +                                const auto before = previousPieces.find(object.second);
 +                                if (before != previousPieces.end()) {
++                                    uint32_t sameModelBefore = 0;
++                                    Piece *only = nullptr;
 +                                    for (Piece &candidate : before->second) {
-+                                        // Only the same model: what the game makes afresh each frame
-+                                        // (an explosion's pieces, never at the same address twice
-+                                        // running) is never followed, and is drawn as made.
-+                                        if (candidate.taken || (candidate.model != piece.model)) {
-+                                            continue;
++                                        if (candidate.model == piece.model) {
++                                            sameModelBefore++;
++                                            only = &candidate;
 +                                        }
++                                    }
 +
-+                                        float distance = 0.0f;
-+                                        for (uint32_t c = 0; c < 3; c++) {
-+                                            distance += (candidate.position[c] - piece.position[c]) * (candidate.position[c] - piece.position[c]);
-+                                        }
++                                    const uint32_t sameModelNow = modelCounts[(uint64_t(object.second) << 32) | piece.model];
++                                    if ((sameModelBefore == 1) && (sameModelNow == 1) && !only->taken) {
++                                        match = only;
++                                    }
++                                    else {
++                                        float nearest = -1.0f;
++                                        for (Piece &candidate : before->second) {
++                                            // Only the same model: what the game makes afresh each frame
++                                            // (an explosion's pieces, never at the same address twice
++                                            // running) is never followed, and is drawn as made.
++                                            if (candidate.taken || (candidate.model != piece.model)) {
++                                                continue;
++                                            }
 +
-+                                        if (distance < nearest) {
-+                                            nearest = distance;
-+                                            match = &candidate;
++                                            float distance = 0.0f, speed = 0.0f;
++                                            for (uint32_t c = 0; c < 3; c++) {
++                                                const float heading = candidate.position[c] + candidate.velocity[c];
++                                                distance += (heading - piece.position[c]) * (heading - piece.position[c]);
++                                                speed += candidate.velocity[c] * candidate.velocity[c];
++                                            }
++
++                                            const float reach = std::max(120.0f, 2.0f * std::sqrt(speed));
++                                            if ((distance < reach * reach) && ((nearest < 0.0f) || (distance < nearest))) {
++                                                nearest = distance;
++                                                match = &candidate;
++                                            }
 +                                        }
 +                                    }
 +                                }
@@ -793,6 +822,7 @@ index ac4d898..c117b98 100644
 +                                    match->taken = true;
 +                                    piece.number = match->number;
 +                                    for (uint32_t c = 0; c < 3; c++) {
++                                        piece.velocity[c] = piece.position[c] - match->position[c];
 +                                        gone[c].push_back(piece.position[c] - match->position[c]);
 +                                    }
 +                                }
@@ -869,7 +899,7 @@ index ac4d898..c117b98 100644
                  }
  
                  // In play nothing reads the framebuffer back from RAM (effects that sample it go
-@@ -1564,3 +2283,12 @@ namespace RT64 {
+@@ -1564,3 +2313,12 @@ namespace RT64 {
          }
      }
  };
