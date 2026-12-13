@@ -46,6 +46,15 @@ func = "func_40037A60"
 before_vram = 0x40037A7C
 text = "    { extern void yield_self_1ms(uint8_t *rdram); yield_self_1ms(rdram); }"
 
+# func_400391A0 (a mission's start and end: stops the graphics task slots): spins until both
+# slots' state bytes (0x400A1AB4, 0x1228 apart) are 0, which the scheduler thread sets when a
+# task finishes. With a task still out, the scheduler never got to run: the game froze on the
+# loading screen (STATUS.md round 43). $a0 counts the idle slots.
+[[patches.hook]]
+func = "func_400391A0"
+before_vram = 0x400392B8
+text = "    if (ctx->r4 != ctx->r7) { extern void yield_self_1ms(uint8_t *rdram); yield_self_1ms(rdram); }"
+
 # func_40033584: whether all of the sound engine's voices (0x60-byte entries
 # at *0x40080390, active flag at +8) have finished; $s1 is set while any
 # hasn't. Its five callers (the title screen's setup among them, after the

@@ -49,6 +49,43 @@ the N64 (timing, rendering, the runtime), not the game's look or behaviour.
 
 # Log
 
+## 2026-12-13, round 43: shadows in the frames between; a freeze loading a mission
+
+The owner's save (Hutt's Retreat, the snow level with Borvo's ship, open)
+on a new machine; test scripts in the scratchpad, not kept.
+
+- **A freeze loading a mission** (round 42's "once in five"; here four
+  times running once the build was slower to render): the main game thread
+  (priority 10) spun in `func_400391A0` at `0x4003928C`, waiting for both
+  graphics task slots' state bytes (`0x400A1AB4`, 0x1228 apart) to go
+  back to 0. The scheduler thread sets them when a task finishes, but game
+  threads only switch at OS calls here, so with a task still out it never
+  ran. A hook at `0x400392B8` yields while a slot is busy, as for the
+  other busy-waits (round 12). Every load since (16) went through.
+- **Shadows (F10)**: about 2 matrices a frame got no name and were drawn as
+  made. Hiding them (a temporary switch) showed what they were: the
+  shadows, the craft's included. A shadow's matrix is a 1/128 scale placed
+  in the world, byte for byte the same for every shadow, with a display list
+  the game makes afresh each frame, so the "same model" rule never matched
+  one. Drawn as made, a shadow sat where the game's next frame has it while
+  the ground and whatever cast it were moved: it slid against them in every
+  frame in between, most visibly under things standing still (likely the
+  owner's row of tents: not reached here, the save starts the level far from
+  them). Now matrices without a name are named by the order they come in,
+  like the terrain, keeping the name while the one in that place the frame
+  before had the same shape (to 2%) and was within 6 units, so the shadows
+  move with the camera like the ground they're on. `NABOO_UNNAMED_OFF=1`
+  restores the old way. The craft's own shadow is placed where the next
+  frame has it (its points are in the world), half a frame ahead of the
+  craft at most; measured under the craft while driving, real and generated
+  frames alternating, it didn't move back and forth.
+
+Pairing in Hutt's Retreat afterwards: 0 matrices without a name (was about
+2 a frame), 99% of names paired with the frame before. Other unpaired names
+are the terrain re-centring (about 4 a second) and objects coming into view.
+Ships passing overhead: no piece lost its match in 3 minutes of logging
+(round 42's change), not yet seen by the owner.
+
 ## 2026-12-13, round 42: fast objects keep their match
 
 The owner (F10 on, a snow level): ships flying overhead still shift now and
