@@ -49,6 +49,52 @@ the N64 (timing, rendering, the runtime), not the game's look or behaviour.
 
 # Log
 
+## 2026-12-22, round 45: the terrain's grid recentring, blended across
+
+The owner on round 44's build (Hutt's Retreat, the outpost with the hangar
+and tents): the ship overhead stopped flickering at first, then flickered
+once; the buildings are still very bad. Pointed again to the Rogue Squadron
+recomp and to BMHeroRecomp (its interpolation is perfect, the owner says).
+
+- **Driving to the outpost here.** The radar turns with the craft (the
+  light band is the way on). Mission picks from the owner's save: 1 left of
+  the latest is Smuggler Alliance, 4 left is Escape from Theed (an extra
+  press for the text crawl).
+- **Not a pairing fault.** In the halfway-only test (`RT64_ONLY_HALFWAY_FRAMES=1`)
+  the buildings, ground and cliffs move evenly together driving straight.
+  Note for `=2`: it shows N, N+1/2, N+2, N+5/2, so even motion there steps
+  1:3, not 1:1 (round 44's reading of 1:5 steps as a lag was this).
+- **Not pacing either, as far as can be seen here.** Here the game runs at
+  10-12 fps in this level (software Vulkan), so RT64 drops most generated
+  frames; frame pacing can't be judged on this machine. RT64 already times
+  each frame by its own VI count (`0012`).
+- **The terrain's grid recentring.** The snow terrain is one generated
+  matrix a frame (scale 0.25, 0.05, 0.25). Its origin stands still in the
+  world (its distance to standing buildings, in camera space, is constant
+  to 0.1) and jumps by whole cells, 256 of its units (64 in the world), every
+  20-25 frames of driving. Each jump gave it a new name, so for that frame
+  it was drawn as made while everything else was blended: the buildings slid
+  against the ground and the cliffs. The world origin as rebuilt here also
+  drifts a few units a frame (the kept eye), and the old rule (a jump over 6
+  is a recentring) also fired on that drift.
+  Now (as the Rogue Squadron recomp's `rs64Rebase`): the jump, in the
+  terrain's own units, is rounded to whole cells in x and z; the terrain
+  keeps its name and RT64 moves its transform of the frame before by those
+  cells (`TransformGroup::rebase`, set with `rsp->matrixRebase`, used in
+  `matchTransform` and the transform processor) before blending. Under
+  half a cell is no recentring; a jump the cells leave over 24 units off
+  takes a new name. `NABOO_REBASE_OFF=1` brings back the new name at each
+  recentring, to compare.
+  Checked from the frames' matrices (Hutt's Retreat, 36 recentrings, one of
+  them two cells at once): a standing building's place in the terrain's
+  units differed by about 245 between the frames; with the moved transform,
+  by 0.4-1.7 at the outpost (where most objects stand still), the same as in
+  frames without a recentring.
+
+Not checked: the ship's one flicker; how the owner's buildings look with
+this (pacing can't be judged here). City levels have no generated terrain
+and are unchanged.
+
 ## 2026-12-13, round 44: ships and fighters flashing: an old frame's camera taken again
 
 The owner on round 43: the tents no longer flash; the large ship and the
