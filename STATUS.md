@@ -49,6 +49,52 @@ the N64 (timing, rendering, the runtime), not the game's look or behaviour.
 
 # Log
 
+## 2026-12-22, round 46: ships and the craft followed whatever their model's address; shadows go with their caster
+
+**Report.** After round 45 still bad, and the small ships flying overhead
+flicker and swap positions; they had been doing it all along.
+
+**What was wrong.** Pieces are followed from frame to frame per game pointer
+and model (round 42). But the player's craft, the fighters, droids and other
+animated objects are drawn from a display list the game builds again every
+frame at a new address. Their model never matched the frame before, so each
+got a new name every frame and was drawn as made in the frames between: it
+sat where the next frame has it while everything around it moved on (the
+flicker). Measured over one drive in Hutt's Retreat, the pieces under these
+pointers were paired 0% (`4009...`, `8024...`, the backdrop `4004...`), 78%
+(`802D...`, the craft) and 89% (`802E...`, ships). Their shadows, drawn
+without a name, were named by the order they came in, so two ships passing
+each other swapped their shadows' names, and each shadow was blended towards
+the other's place (the swapping).
+
+Hashing the display list's commands without their addresses was tried
+first: it works for the craft, but other lists carry per-frame counters and
+scrolling texture coordinates, so it isn't a stable key.
+
+**Fix** (`lib-patches/rt64/0030`, `rt64_gbi_f3dnaboo.cpp`):
+
+- Pieces are matched in two passes: first the same model, as before; then,
+  for what's left under the same pointer, any model, but only within 32 units
+  (or three quarters of a frame's travel) of where the piece was heading.
+  Because of that limit, the backdrop below the ground (`4004C7E8`, put down
+  again in 64-unit steps on the terrain's grid) takes a new name at each step
+  and isn't slid across it. `NABOO_ANYMODEL_OFF=1` turns the second pass off.
+- A matrix without a name at the place of a named piece (within 4 units) is
+  that piece's shadow. It takes its name from its caster's (and how many
+  shadows that caster has had this frame), so it moves with it.
+  `NABOO_CASTER_OFF=1` names shadows by order, as before.
+
+**Checked.**
+- Pairing in the same drive: `4004` 97%, `4009` 99%, `8024` 100%, `802D` 100%,
+  `802E` 99%.
+- Pieces that blend with a sudden jump (second difference over 15 units)
+  dropped from about 46 to 34 per drive. The ones left are fast ships turning
+  at this machine's 10 fps.
+- Outpost route: 0 flips, and halfway frames intact (buildings, hangar, craft
+  and shadow in place).
+- Theed: 0 jumps, 99-100% paired.
+- Not checked: pacing on a real display.
+
 ## 2026-12-22, round 45: the terrain's grid recentring, blended across
 
 The owner on round 44's build (Hutt's Retreat, the outpost with the hangar

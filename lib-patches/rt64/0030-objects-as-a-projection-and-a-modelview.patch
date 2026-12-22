@@ -1,5 +1,5 @@
 diff --git a/src/gbi/rt64_gbi_f3dnaboo.cpp b/src/gbi/rt64_gbi_f3dnaboo.cpp
-index ac4d898..889a63f 100644
+index ac4d898..4f06095 100644
 --- a/src/gbi/rt64_gbi_f3dnaboo.cpp
 +++ b/src/gbi/rt64_gbi_f3dnaboo.cpp
 @@ -5,15 +5,19 @@
@@ -77,7 +77,7 @@ index ac4d898..889a63f 100644
  
          // The RDP commands the microcode keeps in DMEM until it sends them.
          constexpr uint32_t RDPStagingAddress = 0xE80;
-@@ -339,9 +364,223 @@ namespace RT64 {
+@@ -339,9 +364,232 @@ namespace RT64 {
              return !useRDPTriangles;
          }
  
@@ -272,6 +272,15 @@ index ac4d898..889a63f 100644
 +        // Drawn as made, unnamed, they sat where the game's next frame has them while everything
 +        // around them was moved on: a shadow slid against the ground and what cast it in every
 +        // frame in between. NABOO_UNNAMED_OFF=1 leaves them unnamed, as before.
++        // The named pieces of the frame, where they are in the world, for what's drawn
++        // without a name at their place (shadows: see casterNamed).
++        struct Place {
++            float position[3];
++            uint32_t id;
++        };
++
++        static std::vector<Place> listPlaces;
++        static std::unordered_map<uint32_t, uint32_t> listCasterUses;
 +        static uint32_t listUnnamedObjects = 0;
 +        static float unnamedPlaces[64][4][3] = {};
 +        static uint32_t unnamedEpochs[64] = {};
@@ -304,7 +313,7 @@ index ac4d898..889a63f 100644
          static void disableInterpolation(State *state) {
              RSP *rsp = state->rsp.get();
              for (bool proj : { false, true }) {
-@@ -362,14 +601,14 @@ namespace RT64 {
+@@ -362,14 +610,14 @@ namespace RT64 {
          // region an anchored rectangle was drawn in, this frame or the last, is moved across by as
          // much as the rectangle was, in clip space (x += shift * w). A world model passing behind
          // the radar would be moved with it while it's there.
@@ -322,16 +331,14 @@ index ac4d898..889a63f 100644
              }
  
              // Where the model's origin is, in the framebuffer the rectangles are given in: the
-@@ -382,22 +621,271 @@ namespace RT64 {
+@@ -382,22 +630,327 @@ namespace RT64 {
              const float rectX = halfWidth + (viewportX - halfWidth) * scale;
              const uint16_t origin = RDP::autoAnchorAt(state, int32_t(rectX * 4.0f), int32_t(viewportY * 4.0f));
              if (origin == G_EX_ORIGIN_NONE) {
 -                return;
 +                return false;
-             }
- 
--            const float shift = ((origin == G_EX_ORIGIN_RIGHT) ? 1.0f : -1.0f) * rt64_ext_aspect_percentage * (1.0f - 1.0f / scale);
--            hlslpp::float4x4 &m = state->rsp->modelViewProjMatrix;
++            }
++
 +            if (apply) {
 +                const float shift = ((origin == G_EX_ORIGIN_RIGHT) ? 1.0f : -1.0f) * rt64_ext_aspect_percentage * (1.0f - 1.0f / scale);
 +                hlslpp::float4x4 &m = state->rsp->modelViewProjMatrix;
@@ -344,6 +351,58 @@ index ac4d898..889a63f 100644
 +        }
 +
 +        static bool loadSeparateMatrices(State *state);
++
++        // A matrix without a name at the place of a named piece (within 4 units): an object's
++        // shadow, whose matrix is its caster's flattened (round 46). It takes a name from its
++        // caster's (and how many such it has had this frame), so it goes with it: named by
++        // the order they came in, the shadows of ships passing each other swapped names, and
++        // each was blended towards the other's place. Ties (pieces of one object, at the same
++        // place) go to the lowest name, the same each frame. NABOO_CASTER_OFF=1: by order, as before.
++        static uint32_t casterNamed(const hlslpp::float4x4 &world) {
++            static const bool off = []() {
++                const char *value = getenv("NABOO_CASTER_OFF");
++                return (value != nullptr) && (value[0] == '1');
++            }();
++
++            const float w = float(world[3][3]);
++            if (off || listPlaces.empty() || (std::fabs(w) < 1e-6f)) {
++                return 0;
++            }
++
++            const float place[3] = { float(world[3][0]) / w, float(world[3][1]) / w, float(world[3][2]) / w };
++            float best = -1.0f;
++            for (const Place &candidate : listPlaces) {
++                float distance = 0.0f;
++                for (uint32_t c = 0; c < 3; c++) {
++                    distance += (candidate.position[c] - place[c]) * (candidate.position[c] - place[c]);
++                }
++
++                distance = std::sqrt(distance);
++                if ((best < 0.0f) || (distance < best)) {
++                    best = distance;
++                }
++            }
++
++            if ((best < 0.0f) || (best > 4.0f)) {
++                return 0;
++            }
++
++            uint32_t caster = 0;
++            for (const Place &candidate : listPlaces) {
++                float distance = 0.0f;
++                for (uint32_t c = 0; c < 3; c++) {
++                    distance += (candidate.position[c] - place[c]) * (candidate.position[c] - place[c]);
++                }
++
++                if ((std::sqrt(distance) < best + 0.25f) && ((caster == 0) || (candidate.id < caster))) {
++                    caster = candidate.id;
++                }
++            }
++
++            const uint32_t use = listCasterUses[caster]++;
++            uint32_t id = (caster * 0x9E3779B1U) ^ (0x5AD00000U + use * 0x01000193U);
++            return (id % 0xFFFFFF00U) + 1;
++        }
 +
 +        static bool unnamedNamed(const hlslpp::float4x4 &world) {
 +            static const bool off = []() {
@@ -358,8 +417,7 @@ index ac4d898..889a63f 100644
 +
 +            float place[4][3];
 +            float scale = 0.0f, shape = 0.0f, moved = 0.0f;
-             for (uint32_t r = 0; r < 4; r++) {
--                m[r][0] = m[r][0] + shift * m[r][3];
++            for (uint32_t r = 0; r < 4; r++) {
 +                for (uint32_t c = 0; c < 3; c++) {
 +                    place[r][c] = float(world[r][c]);
 +                    const float d = place[r][c] - unnamedPlaces[index][r][c];
@@ -379,7 +437,7 @@ index ac4d898..889a63f 100644
 +            const bool same = (scale > 0.0f) && (shape < (0.02f * scale) * (0.02f * scale)) && (moved < 6.0f * 6.0f);
 +            if (!same) {
 +                unnamedEpochs[index]++;
-             }
++            }
 +
 +            return true;
 +        }
@@ -398,14 +456,17 @@ index ac4d898..889a63f 100644
 +
 +            if (combinedOnly || (listProjectionCount == 0) || anchorHudModel(state, false)) {
 +                return false;
-+            }
-+
+             }
+ 
+-            const float shift = ((origin == G_EX_ORIGIN_RIGHT) ? 1.0f : -1.0f) * rt64_ext_aspect_percentage * (1.0f - 1.0f / scale);
+-            hlslpp::float4x4 &m = state->rsp->modelViewProjMatrix;
 +            hlslpp::float4x4 combined;
-+            for (uint32_t r = 0; r < 4; r++) {
+             for (uint32_t r = 0; r < 4; r++) {
+-                m[r][0] = m[r][0] + shift * m[r][3];
 +                for (uint32_t c = 0; c < 4; c++) {
 +                    combined[r][c] = hookMatrix[r][c];
 +                }
-+            }
+             }
 +
 +            const uint32_t candidates = std::min(listProjectionCount, 1U);
 +            for (uint32_t p = 0; p < candidates; p++) {
@@ -563,6 +624,10 @@ index ac4d898..889a63f 100644
 +
 +                    Perf::matricesNamed++;
 +                }
++                else if (const uint32_t casterId = casterNamed(world)) {
++                    setObjectGroup(state, casterId);
++                    Perf::matricesNamed++;
++                }
 +                else if (unnamedNamed(world)) {
 +                    setObjectGroup(state, 0xA0000000U + ((cameraEpoch & 0xFU) << 24) + ((unnamedEpochs[listUnnamedObjects - 1] & 0xFFFFU) << 8) + ((listUnnamedObjects - 1) & 0xFFU));
 +                    Perf::matricesNamed++;
@@ -599,7 +664,7 @@ index ac4d898..889a63f 100644
              memcpy(hookMatrixData, &dmem[0x5C0], sizeof(hookMatrixData));
              for (uint32_t r = 0; r < 4; r++) {
                  for (uint32_t c = 0; c < 4; c++) {
-@@ -406,9 +894,31 @@ namespace RT64 {
+@@ -406,9 +959,31 @@ namespace RT64 {
                  }
              }
  
@@ -632,7 +697,7 @@ index ac4d898..889a63f 100644
              hookMatrixLoaded = true;
          }
  
-@@ -593,6 +1103,13 @@ namespace RT64 {
+@@ -593,6 +1168,13 @@ namespace RT64 {
                  return false;
              case HookTriangleDraw:
                  return hookTriangleDraw(rsp, state);
@@ -646,7 +711,7 @@ index ac4d898..889a63f 100644
              default:
                  return false;
              }
-@@ -612,6 +1129,9 @@ namespace RT64 {
+@@ -612,6 +1194,9 @@ namespace RT64 {
                      rspInterpreter->setHook(HookTriangleDraw, true);
                      rspInterpreter->setHook(HookTransformFirst, true);
                      rspInterpreter->setHook(HookTransformNext, true);
@@ -656,7 +721,7 @@ index ac4d898..889a63f 100644
                  }
              }
  
-@@ -619,6 +1139,12 @@ namespace RT64 {
+@@ -619,6 +1204,12 @@ namespace RT64 {
              rsp->rdpUserData = state;
              rsp->hookUserData = state;
              hookGeneration++;
@@ -669,7 +734,7 @@ index ac4d898..889a63f 100644
              hookMatrixLoaded = false;
              hookViewportLoaded = false;
              pendingValid = false;
-@@ -682,6 +1208,351 @@ namespace RT64 {
+@@ -682,6 +1273,426 @@ namespace RT64 {
              if (useInterpreter()) {
                  if (useTriangleHooks()) {
                      disableInterpolation(state);
@@ -874,6 +939,23 @@ index ac4d898..889a63f 100644
 +                            static uint32_t nextPieceNumber = 0;
 +                            std::unordered_map<uint32_t, std::vector<Piece>> pieces;
 +                            const hlslpp::float4x4 toWorld = hlslpp::mul(listInverseProjections[0], listInverseView);
++
++                            // Every piece of this frame first, then matched in two passes: the same
++                            // model, then (for what's left) any model. Animated objects (the
++                            // craft, droids, ships) are drawn from a display list the game builds
++                            // again each frame at a new address, so the same model never matched
++                            // them: each was drawn as made in every frame in between, or fell to
++                            // the names by draw order, which ships passing each other swapped
++                            // (round 46). The second pass comes after the first, so a model that
++                            // stays doesn't lose its piece to one made afresh.
++                            struct Current {
++                                size_t object;
++                                Piece piece;
++                                Piece *match;
++                            };
++
++                            std::vector<Current> current;
++                            current.reserve(camera.objects.size());
 +                            for (size_t o = 0; o < camera.objects.size(); o++) {
 +                                const auto &object = camera.objects[o];
 +                                if (object.first + 0x40 > 0x800000) {
@@ -891,57 +973,108 @@ index ac4d898..889a63f 100644
 +
 +                                const hlslpp::float4x4 world = hlslpp::mul(combined, toWorld);
 +                                const float w = float(world[3][3]);
-+                                Piece piece = {};
-+                                piece.model = camera.models[o];
++                                Current entry = { o, {}, nullptr };
++                                entry.piece.model = camera.models[o];
 +                                for (uint32_t c = 0; c < 3; c++) {
-+                                    piece.position[c] = (std::fabs(w) > 1e-6f) ? (float(world[3][c]) / w) : 0.0f;
++                                    entry.piece.position[c] = (std::fabs(w) > 1e-6f) ? (float(world[3][c]) / w) : 0.0f;
 +                                }
 +
-+                                // The nearest piece of the frame before that no other has taken.
++                                current.push_back(entry);
++                            }
++
++                            // The nearest piece of the frame before, under the same pointer, that no
++                            // other has taken: where it was heading (where it was, moved on as it went
++                            // the frame before), with a reach that grows with its speed.
++                            auto nearestOf = [&](const Piece &piece, std::vector<Piece> &candidates, bool sameModel) {
++                                // Any model: only close to where it was heading (32 units, or
++                                // three quarters of a frame's travel). A piece made afresh at the
++                                // place of another isn't taken for it, and neither is what's put
++                                // down again on the terrain's grid (the backdrop below the ground,
++                                // in 64-unit steps): drawn as made, the terrain's own rebasing
++                                // keeps it in step.
 +                                Piece *match = nullptr;
-+                                const auto before = previousPieces.find(object.second);
-+                                if (before != previousPieces.end()) {
-+                                    uint32_t sameModelBefore = 0;
-+                                    Piece *only = nullptr;
-+                                    for (Piece &candidate : before->second) {
-+                                        if (candidate.model == piece.model) {
-+                                            sameModelBefore++;
-+                                            only = &candidate;
-+                                        }
++                                float nearest = -1.0f;
++                                for (Piece &candidate : candidates) {
++                                    if (candidate.taken || (sameModel && (candidate.model != piece.model))) {
++                                        continue;
 +                                    }
 +
-+                                    const uint32_t sameModelNow = modelCounts[(uint64_t(object.second) << 32) | piece.model];
-+                                    if ((sameModelBefore == 1) && (sameModelNow == 1) && !only->taken) {
-+                                        match = only;
++                                    float distance = 0.0f, speed = 0.0f;
++                                    for (uint32_t c = 0; c < 3; c++) {
++                                        const float heading = candidate.position[c] + candidate.velocity[c];
++                                        distance += (heading - piece.position[c]) * (heading - piece.position[c]);
++                                        speed += candidate.velocity[c] * candidate.velocity[c];
 +                                    }
-+                                    else {
-+                                        float nearest = -1.0f;
-+                                        for (Piece &candidate : before->second) {
-+                                            // Only the same model: what the game makes afresh each frame
-+                                            // (an explosion's pieces, never at the same address twice
-+                                            // running) is never followed, and is drawn as made.
-+                                            if (candidate.taken || (candidate.model != piece.model)) {
-+                                                continue;
-+                                            }
 +
-+                                            float distance = 0.0f, speed = 0.0f;
-+                                            for (uint32_t c = 0; c < 3; c++) {
-+                                                const float heading = candidate.position[c] + candidate.velocity[c];
-+                                                distance += (heading - piece.position[c]) * (heading - piece.position[c]);
-+                                                speed += candidate.velocity[c] * candidate.velocity[c];
-+                                            }
-+
-+                                            const float reach = std::max(120.0f, 2.0f * std::sqrt(speed));
-+                                            if ((distance < reach * reach) && ((nearest < 0.0f) || (distance < nearest))) {
-+                                                nearest = distance;
-+                                                match = &candidate;
-+                                            }
-+                                        }
++                                    const float reach = sameModel ? std::max(120.0f, 2.0f * std::sqrt(speed)) : std::max(32.0f, 0.75f * std::sqrt(speed));
++                                    if ((distance < reach * reach) && ((nearest < 0.0f) || (distance < nearest))) {
++                                        nearest = distance;
++                                        match = &candidate;
 +                                    }
 +                                }
 +
++                                return match;
++                            };
++
++                            // The same model: an object with one piece of a model in both frames keeps
++                            // it whatever the distance (a fast ship passing overhead), otherwise the
++                            // nearest of that model.
++                            for (Current &entry : current) {
++                                const uint32_t pointer = camera.objects[entry.object].second;
++                                const auto before = previousPieces.find(pointer);
++                                if (before == previousPieces.end()) {
++                                    continue;
++                                }
++
++                                uint32_t sameModelBefore = 0;
++                                Piece *only = nullptr;
++                                for (Piece &candidate : before->second) {
++                                    if (candidate.model == entry.piece.model) {
++                                        sameModelBefore++;
++                                        only = &candidate;
++                                    }
++                                }
++
++                                const uint32_t sameModelNow = modelCounts[(uint64_t(pointer) << 32) | entry.piece.model];
++                                if ((sameModelBefore == 1) && (sameModelNow == 1) && !only->taken) {
++                                    entry.match = only;
++                                }
++                                else {
++                                    entry.match = nearestOf(entry.piece, before->second, true);
++                                }
++
++                                if (entry.match != nullptr) {
++                                    entry.match->taken = true;
++                                }
++                            }
++
++                            // Any model, for what's left. NABOO_ANYMODEL_OFF=1: the same model
++                            // only, as before.
++                            static const bool anyModelOff = (getenv("NABOO_ANYMODEL_OFF") != nullptr) && (getenv("NABOO_ANYMODEL_OFF")[0] == '1');
++                            for (Current &entry : current) {
++                                if (anyModelOff || (entry.match != nullptr)) {
++                                    continue;
++                                }
++
++                                const uint32_t pointer = camera.objects[entry.object].second;
++                                const auto before = previousPieces.find(pointer);
++                                if (before == previousPieces.end()) {
++                                    continue;
++                                }
++
++                                entry.match = nearestOf(entry.piece, before->second, false);
++                                if (entry.match != nullptr) {
++                                    entry.match->taken = true;
++                                }
++                            }
++
++                            listPlaces.clear();
++                            listCasterUses.clear();
++                            for (Current &entry : current) {
++                                const auto &object = camera.objects[entry.object];
++                                Piece &piece = entry.piece;
++                                const Piece *match = entry.match;
 +                                if (match != nullptr) {
-+                                    match->taken = true;
 +                                    piece.number = match->number;
 +                                    for (uint32_t c = 0; c < 3; c++) {
 +                                        piece.velocity[c] = piece.position[c] - match->position[c];
@@ -964,6 +1097,7 @@ index ac4d898..889a63f 100644
 +                                uint32_t id = (object.second * 2654435761U) ^ (piece.number * 40503U) ^ (cameraEpoch * 0x9E3779B1U);
 +                                id = (id % 0xFFFFFF00U) + 1;
 +                                listObjectIds.emplace(std::string(reinterpret_cast<const char *>(data), sizeof(data)), id);
++                                listPlaces.push_back({ { piece.position[0], piece.position[1], piece.position[2] }, id });
 +                            }
 +
 +                            // The eye's correction: with three named objects or more carried over,
@@ -995,6 +1129,12 @@ index ac4d898..889a63f 100644
 +                                        }
 +                                    }
 +
++                                    for (Place &place : listPlaces) {
++                                        for (uint32_t c = 0; c < 3; c++) {
++                                            place.position[c] -= correction[c];
++                                        }
++                                    }
++
 +                                    placeView();
 +                                    Perf::eyesFromFrame++;
 +                                    Perf::eyeOff += std::sqrt(size);
@@ -1021,7 +1161,7 @@ index ac4d898..889a63f 100644
                  }
  
                  // In play nothing reads the framebuffer back from RAM (effects that sample it go
-@@ -1564,3 +2435,12 @@ namespace RT64 {
+@@ -1564,3 +2575,12 @@ namespace RT64 {
          }
      }
  };
