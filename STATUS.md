@@ -49,6 +49,33 @@ the N64 (timing, rendering, the runtime), not the game's look or behaviour.
 
 # Log
 
+## 2026-12-24, round 48: the mod installer stays in the mods folder
+
+**Security.** Installing a zip with several mods joined each entry's whole name
+to the mods folder, so an entry named `../../x.dll` (or with an absolute path)
+was written outside it, over whatever was there. Confirmed with made-up zips.
+Found in millianhero, whose fix this is.
+
+**Fix** (`lib-patches/RecompFrontend/0014`, millianhero's 0033): only the part of
+the name after the last `/`, `\` or `:` is used; empty names (folders) and
+macOS's `._` files are skipped; a second entry with the same name is refused
+with a message. This also makes zips with their mods in a folder install: they
+failed before ("Unable to write to mod directory").
+
+**Quitting without D-Bus.** RT64's `FileDialog::finish()` and our `main()` called
+`NFD_Quit()` even when `NFD_Init()` had failed, which aborts with the file
+dialogs' portal backend. Both now only quit what started
+(`lib-patches/rt64/0031`, millianhero's 0034; `src/main/main.cpp`). The default
+Linux build uses the GTK backend, whose `NFD_Quit()` does nothing, so it only
+affected builds with `-DNFD_PORTAL=ON`.
+
+**Checked** on Linux, old code and new: the installer's own functions, linked with
+the port's mod loader, on zips with `../`, `..\`, `C:` and absolute names,
+folders, `._` files, repeated names and an ordinary mod with its library; the
+file dialog code with the portal backend and no session bus (old aborts, new
+exits cleanly); the game starts and quits. **Not checked:** Windows, the
+installer's file picker, a whole game build with the portal backend.
+
 ## 2026-12-24, round 47: RT64 texture packs (.rtz) load
 
 **Report.** Found in Sin and Punishment Recompiled (snprecomp 086ed83), and the
