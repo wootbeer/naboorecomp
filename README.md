@@ -38,6 +38,12 @@ creates there on its first run. If you already have them in the per-user
 folder (`%LOCALAPPDATA%\naboorecomp` on Windows, `~/.config/naboorecomp` on
 Linux), they stay there. To switch, create or delete `portable.txt`.
 
+## Texture packs
+RT64 texture packs (`.rtz`): install them from the Mods tab, or put them in the
+`mods` folder (Mods > Open Mods Folder). They can be turned on and off, and
+dragged into another order, while the game runs; the higher one in the list
+wins.
+
 ## Command line
 `NabooRecompiled --help` lists every option. The main ones:
 

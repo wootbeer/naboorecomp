@@ -54,6 +54,7 @@
 
 #include "librecomp/game.hpp"
 #include "librecomp/helpers.hpp"
+#include "librecomp/mods.hpp"
 
 #include "naboo_config.h"
 #include "naboo_command_line.h"
@@ -623,6 +624,31 @@ static const char* rom_error_text(recomp::RomValidationError error) {
     }
 }
 
+// RT64 texture packs (.rtz: a zip with an rt64.json). recompui loads them, but the mod loader only
+// knows the .nrm format by itself: without this, .rtz files in the mods folder were skipped as
+// "non-mod" (STATUS.md round 47). A pack needs no mod.json (it's then named after its file and on by
+// default), and can be turned on and off while the game runs. An .nrm mod with an rt64.json gets
+// its textures too.
+static void register_texture_pack_type() {
+    const recomp::mods::ModContentType type{
+        .content_filename = "rt64.json",
+        .allow_runtime_toggle = true,
+        .on_enabled = [](recomp::mods::ModContext& context, const recomp::mods::ModHandle& mod) {
+            recompui::renderer::enable_texture_pack(context, mod);
+        },
+        .on_disabled = [](recomp::mods::ModContext&, const recomp::mods::ModHandle& mod) {
+            recompui::renderer::disable_texture_pack(mod);
+        },
+        .on_reordered = [](recomp::mods::ModContext&) {
+            recompui::renderer::trigger_texture_pack_update();
+        },
+    };
+    const recomp::mods::ModContentTypeId id = recomp::mods::register_mod_content_type(type);
+    if (!recomp::mods::register_mod_container_type("rtz", { id }, false)) {
+        fprintf(stderr, "Couldn't register the .rtz texture pack format.\n");
+    }
+}
+
 int main(int argc, char** argv) {
     std::set_terminate(report_unhandled_exception_and_abort);
 
@@ -769,6 +795,8 @@ int main(int argc, char** argv) {
     ultramodern::threads::callbacks_t threads_callbacks{
         .get_game_thread_name = get_game_thread_name,
     };
+
+    register_texture_pack_type();
 
     // recompui's launcher menu, with an About option (src/main/about.cpp).
     recompui::register_launcher_init_callback(naboo::init_launcher);

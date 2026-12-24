@@ -49,6 +49,37 @@ the N64 (timing, rendering, the runtime), not the game's look or behaviour.
 
 # Log
 
+## 2026-12-24, round 47: RT64 texture packs (.rtz) load
+
+**Report.** Found in Sin and Punishment Recompiled (snprecomp 086ed83), and the
+same here: `.rtz` packs could be installed but never showed up ("Skipping
+non-mod Red.rtz" in the log, nothing in the Mods tab).
+
+**Cause.** recompui has the code for texture packs, but each project has to
+register the format with librecomp's mod loader, and this one didn't.
+
+**Fix.**
+- `register_texture_pack_type()` in `src/main/main.cpp`, called before
+  `recomp::start`: the `rt64.json` content type (toggled at runtime) and the
+  `rtz` container (no mod.json needed).
+- `lib-patches/N64ModernRuntime/0014` (snprecomp's 0003): a pack without a
+  mod.json is named after its file, with `stem().string()`, which on Windows
+  throws for characters outside the system's code page. Now UTF-8, there and
+  for the mod's settings file.
+
+**Checked** headless with made-up packs of flat colours, on the Select Game
+screen (hashes from a gdb breakpoint on `TextureCache::queueGPUUploadTMEM`):
+listed and replaced; off and on in game; of two packs with the same textures
+the higher one wins, also after dragging them into the other order and after a
+restart; a Japanese file name loads; an ordinary `.nrm` still loads beside
+them. A pack for the craft's textures shows on the 3D craft in a mission, so
+packs work through the microcode interpreter as well.
+
+**Not checked:** Windows; the Install Mods file picker; an `.nrm` with code in
+it (the one used had only a manifest); the settings file of a mod with a
+non-English ID; a real pack. The menu font (Exo 2) has no Japanese letters, so
+such a pack's name shows as boxes in the list. No netplay in this port.
+
 ## 2026-12-22, round 46: ships and the craft followed whatever their model's address; shadows go with their caster
 
 **Report.** After round 45 still bad, and the small ships flying overhead

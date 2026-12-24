@@ -26,6 +26,8 @@ tooling as the BattleTanx: Global Assault port.
   Rumble Pak; local multiplayer.
 - **Speed**: loads about 6x faster than first, and the game's threads no
   longer spin a CPU core while they wait.
+- **Texture packs**: RT64 packs (`.rtz`) from the Mods tab, turned on and off
+  and reordered while the game runs.
 - **Portable by default** for new installs, and command-line options for
   every setting, the ROM and going straight into the game (`--help`).
 
